@@ -89,3 +89,13 @@ logs/
 
 # Caddyfile (local development)
 Caddyfile
+
+# Docker
+.dockerignore
+Dockerfile
+
+# Z.ai scripts (local development)
+.zscripts/
+
+# Worklog (development file)
+worklog.md
