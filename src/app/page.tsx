@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { format, startOfWeek, addDays, isSameDay, startOfMonth, endOfMonth, eachDayOfInterval, subMonths, addMonths, getDay, isToday, isSameMonth, getWeek, getISOWeek } from 'date-fns';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Cell, ReferenceLine, LineChart, Line } from 'recharts';
-import { Plus, TrendingUp, Calendar as CalendarIcon, BarChart3, Info, Edit2, Trash2, Activity, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { format, startOfWeek, addDays, isSameDay, startOfMonth, endOfMonth, subMonths, addMonths, getDay, isToday, isSameMonth } from 'date-fns';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Cell, ReferenceLine, PieChart, Pie, LineChart, Line, Legend } from 'recharts';
+import { Plus, TrendingUp, Calendar as CalendarIcon, BarChart3, Info, Edit2, Trash2, Activity, ChevronLeft, ChevronRight, Settings, Download, Upload, Image as ImageIcon, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,6 +24,7 @@ interface Trade {
   quantity: number;
   pnl: number;
   notes: string | null;
+  screenshot: string | null;
 }
 
 interface DailySummary {
@@ -33,6 +34,16 @@ interface DailySummary {
   tradeCount: number;
   winCount: number;
   lossCount: number;
+}
+
+interface UserSettings {
+  id: string;
+  startingBalance: number;
+  currency: string;
+  dailyTarget: number | null;
+  weeklyTarget: number | null;
+  monthlyTarget: number | null;
+  dailyLossLimit: number | null;
 }
 
 interface Analytics {
@@ -53,18 +64,15 @@ interface Analytics {
   bestDay: { date: string; pnl: number } | null;
   bestDayPercent: number;
   worstDay: { date: string; pnl: number } | null;
-  winStreak: number;
-  lossStreak: number;
-  currentStreak: number;
+  symbolBreakdown: { symbol: string; pnl: number; count: number; winCount: number }[];
+  monthlyComparison: { month: string; pnl: number; tradeCount: number }[];
+  cumulativeTradeCount: { date: string; count: number }[];
 }
 
 interface EquityCurveData {
   equityCurve: { date: string; pnl: number; cumulative: number }[];
   totalPnl: number;
 }
-
-// Constants
-const INITIAL_BALANCE = 50000;
 
 // Format currency
 const formatCurrency = (value: number) => {
@@ -230,6 +238,151 @@ const CalendarCell = ({
   );
 };
 
+// Settings Modal
+const SettingsModal = ({ 
+  isOpen, 
+  onClose, 
+  settings,
+  onSuccess 
+}: { 
+  isOpen: boolean; 
+  onClose: () => void; 
+  settings: UserSettings | null;
+  onSuccess: () => void;
+}) => {
+  const [formData, setFormData] = useState({
+    startingBalance: '50000',
+    dailyTarget: '',
+    weeklyTarget: '',
+    monthlyTarget: '',
+    dailyLossLimit: '',
+  });
+  const [loading, setLoading] = useState(false);
+  
+  useEffect(() => {
+    if (settings) {
+      setFormData({
+        startingBalance: settings.startingBalance.toString(),
+        dailyTarget: settings.dailyTarget?.toString() || '',
+        weeklyTarget: settings.weeklyTarget?.toString() || '',
+        monthlyTarget: settings.monthlyTarget?.toString() || '',
+        dailyLossLimit: settings.dailyLossLimit?.toString() || '',
+      });
+    }
+  }, [settings, isOpen]);
+  
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          startingBalance: parseFloat(formData.startingBalance),
+          dailyTarget: formData.dailyTarget ? parseFloat(formData.dailyTarget) : null,
+          weeklyTarget: formData.weeklyTarget ? parseFloat(formData.weeklyTarget) : null,
+          monthlyTarget: formData.monthlyTarget ? parseFloat(formData.monthlyTarget) : null,
+          dailyLossLimit: formData.dailyLossLimit ? parseFloat(formData.dailyLossLimit) : null,
+        }),
+      });
+      
+      if (!response.ok) throw new Error('Failed to save settings');
+      
+      toast({ title: 'Settings saved', description: 'Your settings have been updated.' });
+      onSuccess();
+      onClose();
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to save settings.', variant: 'destructive' });
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="bg-[#1a1a1f] border-[#2a2a2a] text-white max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-white">Settings</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          <div>
+            <Label className="text-[#888888]">Starting Balance ($)</Label>
+            <Input
+              type="number"
+              step="0.01"
+              value={formData.startingBalance}
+              onChange={(e) => setFormData({ ...formData, startingBalance: e.target.value })}
+              className="bg-[#0f0f0f] border-[#2a2a2a] text-white font-mono"
+              required
+            />
+          </div>
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label className="text-[#888888]">Daily Target ($)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder="Optional"
+                value={formData.dailyTarget}
+                onChange={(e) => setFormData({ ...formData, dailyTarget: e.target.value })}
+                className="bg-[#0f0f0f] border-[#2a2a2a] text-white font-mono"
+              />
+            </div>
+            <div>
+              <Label className="text-[#888888]">Daily Loss Limit ($)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder="Optional"
+                value={formData.dailyLossLimit}
+                onChange={(e) => setFormData({ ...formData, dailyLossLimit: e.target.value })}
+                className="bg-[#0f0f0f] border-[#2a2a2a] text-white font-mono"
+              />
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label className="text-[#888888]">Weekly Target ($)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder="Optional"
+                value={formData.weeklyTarget}
+                onChange={(e) => setFormData({ ...formData, weeklyTarget: e.target.value })}
+                className="bg-[#0f0f0f] border-[#2a2a2a] text-white font-mono"
+              />
+            </div>
+            <div>
+              <Label className="text-[#888888]">Monthly Target ($)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder="Optional"
+                value={formData.monthlyTarget}
+                onChange={(e) => setFormData({ ...formData, monthlyTarget: e.target.value })}
+                className="bg-[#0f0f0f] border-[#2a2a2a] text-white font-mono"
+              />
+            </div>
+          </div>
+          
+          <div className="flex gap-3 pt-2">
+            <Button type="button" variant="outline" onClick={onClose} className="flex-1 border-[#2a2a2a] text-white hover:bg-[#2a2a2a]">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1 bg-[#26de81] text-[#0f0f0f] hover:bg-[#1fa86a]">
+              {loading ? 'Saving...' : 'Save Settings'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 // Trade Modal
 const TradeModal = ({ 
   isOpen, 
@@ -250,8 +403,10 @@ const TradeModal = ({
     side: 'long',
     pnl: '',
     notes: '',
+    screenshot: '',
   });
   const [loading, setLoading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   useEffect(() => {
     if (trade) {
@@ -261,6 +416,7 @@ const TradeModal = ({
         side: trade.side,
         pnl: trade.pnl.toString(),
         notes: trade.notes || '',
+        screenshot: trade.screenshot || '',
       });
     } else if (date) {
       setFormData(prev => ({
@@ -274,9 +430,21 @@ const TradeModal = ({
         side: 'long',
         pnl: '',
         notes: '',
+        screenshot: '',
       });
     }
   }, [trade, date, isOpen]);
+  
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData({ ...formData, screenshot: reader.result as string });
+      };
+      reader.readAsDataURL(file);
+    }
+  };
   
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -379,8 +547,47 @@ const TradeModal = ({
               placeholder="Trade notes, lessons learned..."
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              className="bg-[#0f0f0f] border-[#2a2a2a] text-white min-h-[80px]"
+              className="bg-[#0f0f0f] border-[#2a2a2a] text-white min-h-[60px]"
             />
+          </div>
+          
+          <div>
+            <Label className="text-[#888888]">Screenshot (Optional)</Label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageUpload}
+              className="hidden"
+            />
+            {formData.screenshot ? (
+              <div className="relative mt-2">
+                <img 
+                  src={formData.screenshot} 
+                  alt="Trade screenshot" 
+                  className="w-full h-32 object-cover rounded-lg border border-[#2a2a2a]"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFormData({ ...formData, screenshot: '' })}
+                  className="absolute top-1 right-1 h-6 w-6 p-0 bg-[#0f0f0f]/80 hover:bg-[#fc5c65]/80"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full mt-2 border-dashed border-[#2a2a2a] text-[#888888] hover:text-white hover:border-[#26de81]"
+              >
+                <ImageIcon className="w-4 h-4 mr-2" />
+                Upload Screenshot
+              </Button>
+            )}
           </div>
           
           <div className="flex gap-3 pt-2">
@@ -453,6 +660,7 @@ const TradeList = ({
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-white">{trade.symbol}</span>
                 <span className="text-xs text-[#888888] uppercase">{trade.side}</span>
+                {trade.screenshot && <ImageIcon className="w-3 h-3 text-[#888888]" />}
               </div>
               <div className="text-xs text-[#888888]">
                 {format(new Date(trade.date), 'MMM d, yyyy')}
@@ -487,33 +695,39 @@ export default function TradeDashboard() {
   const [equityCurve, setEquityCurve] = useState<EquityCurveData | null>(null);
   const [summaries, setSummaries] = useState<DailySummary[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [selectedTrade, setSelectedTrade] = useState<Trade | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>();
   const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [analyticsRes, equityRes, summariesRes, tradesRes] = await Promise.all([
+      const [analyticsRes, equityRes, summariesRes, tradesRes, settingsRes] = await Promise.all([
         fetch('/api/analytics'),
         fetch('/api/equity-curve'),
         fetch('/api/summary'),
         fetch('/api/trades'),
+        fetch('/api/settings'),
       ]);
       
-      const [analyticsData, equityData, summariesData, tradesData] = await Promise.all([
+      const [analyticsData, equityData, summariesData, tradesData, settingsData] = await Promise.all([
         analyticsRes.json(),
         equityRes.json(),
         summariesRes.json(),
         tradesRes.json(),
+        settingsRes.json(),
       ]);
       
       setAnalytics(analyticsData);
       setEquityCurve(equityData);
       setSummaries(summariesData);
       setTrades(tradesData);
+      setSettings(settingsData);
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -543,10 +757,82 @@ export default function TradeDashboard() {
     setModalOpen(true);
   };
   
+  const handleClearAll = async () => {
+    if (!confirm('Are you sure you want to delete ALL trades? This action cannot be undone.')) return;
+    
+    try {
+      const response = await fetch('/api/trades/clear-all', { method: 'DELETE' });
+      if (!response.ok) throw new Error('Failed to clear trades');
+      
+      toast({
+        title: 'All trades cleared',
+        description: 'All your trading data has been deleted.',
+      });
+      
+      fetchData();
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: 'Failed to clear trades. Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+  
+  const handleExportCSV = async () => {
+    try {
+      const response = await fetch('/api/export');
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `trades-export-${format(new Date(), 'yyyy-MM-dd')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      toast({ title: 'Export successful', description: 'Your trades have been exported.' });
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to export trades.', variant: 'destructive' });
+    }
+  };
+  
+  const handleImportCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      const response = await fetch('/api/import', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        toast({
+          title: 'Import successful',
+          description: `Imported ${result.imported} trades.${result.errors ? ` ${result.errors.length} errors.` : ''}`,
+        });
+        fetchData();
+      } else {
+        throw new Error(result.error);
+      }
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to import trades.', variant: 'destructive' });
+    }
+    
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+  
   // Generate calendar days for the month
   const generateCalendarDays = () => {
     const monthStart = startOfMonth(calendarMonth);
-    const monthEnd = endOfMonth(calendarMonth);
     const startDate = startOfWeek(monthStart, { weekStartsOn: 0 });
     
     const days: Date[] = [];
@@ -569,10 +855,10 @@ export default function TradeDashboard() {
     const days = generateCalendarDays();
     
     for (let i = 0; i < days.length; i += 7) {
-      const weekDays = days.slice(i, i + 7);
+      const weekDaysArr = days.slice(i, i + 7);
       let weekTotal = 0;
       
-      for (const day of weekDays) {
+      for (const day of weekDaysArr) {
         const summary = summaries.find(s => isSameDay(new Date(s.date), day));
         if (summary && isSameMonth(day, calendarMonth)) {
           weekTotal += summary.totalPnl;
@@ -582,7 +868,7 @@ export default function TradeDashboard() {
       weeks.push({
         weekNum: Math.floor(i / 7) + 1,
         total: weekTotal,
-        dates: weekDays,
+        dates: weekDaysArr,
       });
     }
     
@@ -601,6 +887,29 @@ export default function TradeDashboard() {
       pnl: s.totalPnl,
       isProfit: s.totalPnl >= 0,
     }));
+  
+  // Symbol breakdown pie chart data
+  const symbolPieData = analytics?.symbolBreakdown?.map(s => ({
+    name: s.symbol,
+    value: Math.abs(s.pnl),
+    pnl: s.pnl,
+    count: s.count,
+    fill: s.pnl >= 0 ? '#26de81' : '#fc5c65',
+  })) || [];
+  
+  // Monthly comparison data
+  const monthlyComparisonData = analytics?.monthlyComparison?.map(m => ({
+    month: format(new Date(m.month + '-01'), 'MMM yyyy'),
+    pnl: m.pnl,
+    tradeCount: m.tradeCount,
+    isProfit: m.pnl >= 0,
+  })) || [];
+  
+  // Cumulative trade count data
+  const cumulativeTradeData = analytics?.cumulativeTradeCount?.map(d => ({
+    date: format(new Date(d.date), 'MMM d'),
+    count: d.count,
+  })) || [];
   
   return (
     <TooltipProvider>
@@ -640,10 +949,50 @@ export default function TradeDashboard() {
               </div>
             </div>
             
-            <Button onClick={handleAddTrade} className="bg-[#26de81] text-[#0f0f0f] hover:bg-[#1fa86a] font-medium">
-              <Plus className="w-4 h-4 mr-2" />
-              Add Trade
-            </Button>
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv"
+                onChange={handleImportCSV}
+                className="hidden"
+              />
+              <Button 
+                onClick={() => fileInputRef.current?.click()} 
+                variant="outline"
+                className="border-[#2a2a2a] text-[#888888] hover:text-white hover:border-[#26de81]"
+              >
+                <Upload className="w-4 h-4 mr-2" />
+                Import
+              </Button>
+              <Button 
+                onClick={handleExportCSV} 
+                variant="outline"
+                className="border-[#2a2a2a] text-[#888888] hover:text-white hover:border-[#26de81]"
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Export
+              </Button>
+              <Button 
+                onClick={() => setSettingsModalOpen(true)} 
+                variant="outline"
+                className="border-[#2a2a2a] text-[#888888] hover:text-white hover:border-[#26de81]"
+              >
+                <Settings className="w-4 h-4" />
+              </Button>
+              <Button 
+                onClick={handleClearAll} 
+                variant="outline"
+                className="border-[#fc5c65] text-[#fc5c65] hover:bg-[#fc5c65]/10 font-medium"
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Clear All
+              </Button>
+              <Button onClick={handleAddTrade} className="bg-[#26de81] text-[#0f0f0f] hover:bg-[#1fa86a] font-medium">
+                <Plus className="w-4 h-4 mr-2" />
+                Add Trade
+              </Button>
+            </div>
           </div>
         </header>
         
@@ -728,54 +1077,196 @@ export default function TradeDashboard() {
                 />
               </div>
               
-              {/* Daily P&L Bar Chart */}
-              <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-4">
-                  <h3 className="text-sm uppercase tracking-wider text-[#888888]">Daily P&L</h3>
+              {/* Charts Row */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Symbol Breakdown Pie Chart */}
+                <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
+                  <h3 className="text-sm uppercase tracking-wider text-[#888888] mb-4">Symbol Breakdown</h3>
+                  {symbolPieData.length > 0 ? (
+                    <div className="h-[250px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={symbolPieData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={50}
+                            outerRadius={80}
+                            paddingAngle={2}
+                            dataKey="value"
+                          >
+                            {symbolPieData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.fill} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1a1a1f',
+                              border: '1px solid #2a2a2a',
+                              borderRadius: '8px',
+                              color: '#fff',
+                            }}
+                            formatter={(value: number, name: string, props: any) => [
+                              <span key="pnl" className={props.pnl >= 0 ? 'text-[#26de81]' : 'text-[#fc5c65]'}>
+                                {props.pnl >= 0 ? '+' : ''}{formatCurrency(props.pnl)} ({props.count} trades)
+                              </span>,
+                              props.payload.name
+                            ]}
+                          />
+                          <Legend 
+                            formatter={(value) => <span className="text-white text-xs">{value}</span>}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="h-[250px] flex items-center justify-center text-[#888888]">
+                      <p>No symbol data yet.</p>
+                    </div>
+                  )}
                 </div>
                 
-                {dailyPnlData.length > 0 ? (
-                  <div className="h-[200px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={dailyPnlData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
-                        <XAxis 
-                          dataKey="date" 
-                          tick={{ fill: '#888888', fontSize: 10 }} 
-                          stroke="#2a2a2a"
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis 
-                          tick={{ fill: '#888888', fontSize: 10 }} 
-                          stroke="#2a2a2a"
-                          tickFormatter={(v) => `$${v}`}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#1a1a1f',
-                            border: '1px solid #2a2a2a',
-                            borderRadius: '8px',
-                            color: '#fff',
-                          }}
-                          formatter={(value: number) => [formatCurrency(value), 'P&L']}
-                        />
-                        <ReferenceLine y={0} stroke="#2a2a2a" />
-                        <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
-                          {dailyPnlData.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={entry.isProfit ? '#26de81' : '#fc5c65'} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                ) : (
-                  <div className="h-[200px] flex items-center justify-center text-[#888888]">
-                    <div className="text-center">
-                      <BarChart3 className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                      <p>No trading data yet.</p>
+                {/* Monthly Comparison Chart */}
+                <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
+                  <h3 className="text-sm uppercase tracking-wider text-[#888888] mb-4">Monthly Comparison</h3>
+                  {monthlyComparisonData.length > 0 ? (
+                    <div className="h-[250px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={monthlyComparisonData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
+                          <XAxis 
+                            dataKey="month" 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                            tickFormatter={(v) => v.split(' ')[0]}
+                          />
+                          <YAxis 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                            tickFormatter={(v) => `$${v}`}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1a1a1f',
+                              border: '1px solid #2a2a2a',
+                              borderRadius: '8px',
+                              color: '#fff',
+                            }}
+                            formatter={(value: number, name: string, props: any) => [
+                              <span key="pnl" className={props.payload.isProfit ? 'text-[#26de81]' : 'text-[#fc5c65]'}>
+                                {props.payload.isProfit ? '+' : ''}{formatCurrency(value)}
+                              </span>,
+                              'P&L'
+                            ]}
+                          />
+                          <ReferenceLine y={0} stroke="#2a2a2a" />
+                          <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                            {monthlyComparisonData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.isProfit ? '#26de81' : '#fc5c65'} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="h-[250px] flex items-center justify-center text-[#888888]">
+                      <p>No monthly data yet.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+              
+              {/* Cumulative Trade Count & Daily P&L */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Cumulative Trade Count */}
+                <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
+                  <h3 className="text-sm uppercase tracking-wider text-[#888888] mb-4">Cumulative Trade Count</h3>
+                  {cumulativeTradeData.length > 0 ? (
+                    <div className="h-[200px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={cumulativeTradeData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
+                          <XAxis 
+                            dataKey="date" 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                          />
+                          <YAxis 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1a1a1f',
+                              border: '1px solid #2a2a2a',
+                              borderRadius: '8px',
+                              color: '#fff',
+                            }}
+                            formatter={(value: number) => [value, 'Trades']}
+                          />
+                          <Line 
+                            type="monotone" 
+                            dataKey="count" 
+                            stroke="#26de81" 
+                            strokeWidth={2}
+                            dot={false}
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="h-[200px] flex items-center justify-center text-[#888888]">
+                      <p>No trade data yet.</p>
+                    </div>
+                  )}
+                </div>
+                
+                {/* Daily P&L Bar Chart */}
+                <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
+                  <h3 className="text-sm uppercase tracking-wider text-[#888888] mb-4">Daily P&L</h3>
+                  {dailyPnlData.length > 0 ? (
+                    <div className="h-[200px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={dailyPnlData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
+                          <XAxis 
+                            dataKey="date" 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                            interval="preserveStartEnd"
+                          />
+                          <YAxis 
+                            tick={{ fill: '#888888', fontSize: 10 }} 
+                            stroke="#2a2a2a"
+                            tickFormatter={(v) => `$${v}`}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1a1a1f',
+                              border: '1px solid #2a2a2a',
+                              borderRadius: '8px',
+                              color: '#fff',
+                            }}
+                            formatter={(value: number) => [formatCurrency(value), 'P&L']}
+                          />
+                          <ReferenceLine y={0} stroke="#2a2a2a" />
+                          <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                            {dailyPnlData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.isProfit ? '#26de81' : '#fc5c65'} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="h-[200px] flex items-center justify-center text-[#888888]">
+                      <div className="text-center">
+                        <BarChart3 className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                        <p>No trading data yet.</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
               
               {/* Equity Curve */}
@@ -864,7 +1355,7 @@ export default function TradeDashboard() {
               </div>
             </div>
           ) : (
-            /* Calendar View - Monthly Grid with Weekly Totals Beside */
+            /* Calendar View */
             <div className="bg-[#1a1a1f] border border-[#2a2a2a] rounded-lg p-5">
               {/* Month Navigation */}
               <div className="flex items-center justify-between mb-4">
@@ -899,67 +1390,72 @@ export default function TradeDashboard() {
                 </div>
               </div>
               
-              {/* Calendar + Weekly Totals Side by Side */}
-              <div className="flex gap-4">
-                {/* Calendar Section */}
-                <div className="flex-1">
-                  {/* Day Headers */}
-                  <div className="grid grid-cols-7 gap-1 mb-1">
-                    {weekDays.map((day) => (
-                      <div key={day} className="text-center text-xs uppercase tracking-wider text-[#888888] py-2 font-medium">
-                        {day}
-                      </div>
-                    ))}
-                  </div>
-                  
-                  {/* Calendar Grid */}
-                  <div className="grid grid-cols-7 gap-1">
-                    {calendarDays.map((day, idx) => {
-                      const summary = summaries.find(s => isSameDay(new Date(s.date), day));
-                      const isCurrentMonth = isSameMonth(day, calendarMonth);
-                      
-                      return (
-                        <CalendarCell
-                          key={idx}
-                          date={day}
-                          summary={summary}
-                          onClick={() => handleCalendarCellClick(day)}
-                          isCurrentMonth={isCurrentMonth}
-                        />
-                      );
-                    })}
+              {/* Calendar Grid with Inline Weekly Totals */}
+              <div>
+                {/* Day Headers + Total Header */}
+                <div className="grid grid-cols-8 gap-1 mb-1">
+                  {weekDays.map((day) => (
+                    <div key={day} className="text-center text-xs uppercase tracking-wider text-[#888888] py-2 font-medium">
+                      {day}
+                    </div>
+                  ))}
+                  <div className="text-center text-xs uppercase tracking-wider text-[#888888] py-2 font-medium">
+                    Total
                   </div>
                 </div>
                 
-                {/* Weekly Totals - Beside Calendar */}
-                <div className="w-48 flex-shrink-0">
-                  <h4 className="text-xs uppercase tracking-wider text-[#888888] mb-3">Weekly Totals</h4>
-                  <div className="space-y-2">
-                    {weeklyTotals.filter(w => w.total !== 0).map((week, idx) => (
-                      <div key={idx} className="flex items-center justify-between bg-[#0f0f0f] rounded px-3 py-2 border border-[#2a2a2a]">
-                        <span className="text-xs text-[#888888]">WEEK {week.weekNum}</span>
-                        <span className={`font-mono font-bold text-sm ${week.total >= 0 ? 'text-[#26de81]' : 'text-[#fc5c65]'}`}>
-                          {week.total >= 0 ? '+' : ''}{formatCurrency(week.total)}
+                {/* Calendar Grid with Weekly Totals */}
+                {Array.from({ length: 6 }).map((_, weekIdx) => {
+                  const weekDays_slice = calendarDays.slice(weekIdx * 7, (weekIdx + 1) * 7);
+                  const weekTotal = weeklyTotals[weekIdx]?.total || 0;
+                  const hasCurrentMonthDays = weekDays_slice.some(day => isSameMonth(day, calendarMonth));
+                  
+                  if (!hasCurrentMonthDays) return null;
+                  
+                  return (
+                    <div key={weekIdx} className="grid grid-cols-8 gap-1 mb-1">
+                      {weekDays_slice.map((day, dayIdx) => {
+                        const summary = summaries.find(s => isSameDay(new Date(s.date), day));
+                        const isCurrentMonth = isSameMonth(day, calendarMonth);
+                        
+                        return (
+                          <CalendarCell
+                            key={dayIdx}
+                            date={day}
+                            summary={summary}
+                            onClick={() => handleCalendarCellClick(day)}
+                            isCurrentMonth={isCurrentMonth}
+                          />
+                        );
+                      })}
+                      {/* Weekly Total Cell */}
+                      <div className={`min-h-[90px] p-2 rounded-lg border flex flex-col items-center justify-center ${
+                        weekTotal === 0 
+                          ? 'bg-[#0f0f0f] border-[#1a1a1a]' 
+                          : weekTotal >= 0 
+                            ? 'bg-[#0d3d2a] border-[#26de81]/30' 
+                            : 'bg-[#3d1a1a] border-[#fc5c65]/30'
+                      }`}>
+                        <span className="text-[10px] text-[#888888] uppercase">Week {weekIdx + 1}</span>
+                        <span className={`font-mono font-bold text-sm mt-1 ${weekTotal >= 0 ? 'text-[#26de81]' : 'text-[#fc5c65]'}`}>
+                          {weekTotal === 0 ? '-' : `${weekTotal >= 0 ? '+' : ''}${formatCurrency(weekTotal)}`}
                         </span>
                       </div>
-                    ))}
-                    {weeklyTotals.every(w => w.total === 0) && (
-                      <p className="text-xs text-[#888888] text-center py-4 bg-[#0f0f0f] rounded border border-[#2a2a2a]">No trades this month</p>
-                    )}
-                  </div>
-                  
-                  {/* Monthly Total */}
-                  <div className="mt-4 pt-4 border-t border-[#2a2a2a]">
-                    <div className="flex items-center justify-between bg-[#1e1e24] rounded px-3 py-3 border border-[#2a2a2a]">
-                      <span className="text-xs text-[#888888] uppercase font-medium">Monthly Total</span>
-                      <span className={`font-mono font-bold text-lg ${
-                        weeklyTotals.reduce((sum, w) => sum + w.total, 0) >= 0 ? 'text-[#26de81]' : 'text-[#fc5c65]'
-                      }`}>
-                        {weeklyTotals.reduce((sum, w) => sum + w.total, 0) >= 0 ? '+' : ''}
-                        {formatCurrency(weeklyTotals.reduce((sum, w) => sum + w.total, 0))}
-                      </span>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+              
+              {/* Monthly Total */}
+              <div className="mt-4 pt-4 border-t border-[#2a2a2a]">
+                <div className="flex items-center justify-between bg-[#1e1e24] rounded px-4 py-3 border border-[#2a2a2a] max-w-md mx-auto">
+                  <span className="text-sm text-[#888888] uppercase font-medium">Monthly Total</span>
+                  <span className={`font-mono font-bold text-xl ${
+                    weeklyTotals.reduce((sum, w) => sum + w.total, 0) >= 0 ? 'text-[#26de81]' : 'text-[#fc5c65]'
+                  }`}>
+                    {weeklyTotals.reduce((sum, w) => sum + w.total, 0) >= 0 ? '+' : ''}
+                    {formatCurrency(weeklyTotals.reduce((sum, w) => sum + w.total, 0))}
+                  </span>
                 </div>
               </div>
               
@@ -986,7 +1482,7 @@ export default function TradeDashboard() {
         <footer className="bg-[#0d0d0d] border-t border-[#2a2a2a] py-3">
           <div className="max-w-7xl mx-auto px-4 flex items-center justify-between text-xs text-[#888888]">
             <span>TradeBoard - Trading Analytics Dashboard</span>
-            <span>Initial Balance: {formatCurrency(INITIAL_BALANCE)}</span>
+            <span>Starting Balance: {formatCurrency(settings?.startingBalance || 50000)}</span>
           </div>
         </footer>
         
@@ -999,6 +1495,13 @@ export default function TradeDashboard() {
           }}
           trade={selectedTrade}
           date={selectedDate}
+          onSuccess={fetchData}
+        />
+        
+        <SettingsModal
+          isOpen={settingsModalOpen}
+          onClose={() => setSettingsModalOpen(false)}
+          settings={settings}
           onSuccess={fetchData}
         />
       </div>

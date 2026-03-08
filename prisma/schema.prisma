@@ -20,10 +20,12 @@ model Trade {
   quantity    Float
   pnl         Float    // Profit/Loss in dollars
   notes       String?  // Optional journal notes
+  screenshot  String?  // Base64 encoded screenshot or URL
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   
   @@index([date])
+  @@index([symbol])
 }
 
 model DailySummary {
@@ -37,4 +39,31 @@ model DailySummary {
   updatedAt   DateTime @updatedAt
   
   @@index([date])
+}
+
+model JournalEntry {
+  id          String   @id @default(cuid())
+  date        DateTime @default(now())
+  type        String   // "daily" or "weekly"
+  title       String?
+  content     String   // Journal reflection text
+  mood        String?  // "great", "good", "neutral", "bad", "terrible"
+  lessons     String?  // Lessons learned
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([date])
+  @@index([type])
+}
+
+model UserSettings {
+  id              String   @id @default(cuid())
+  startingBalance Float    @default(50000)
+  currency        String   @default("USD")
+  dailyTarget     Float?
+  weeklyTarget    Float?
+  monthlyTarget   Float?
+  dailyLossLimit  Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

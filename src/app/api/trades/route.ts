@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { date, symbol, side, pnl, notes } = body;
+    const { date, symbol, side, pnl, notes, screenshot } = body;
     
     const trade = await db.trade.create({
       data: {
@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
         quantity: 1,
         pnl: parseFloat(pnl),
         notes,
+        screenshot,
       },
     });
     
@@ -143,7 +144,7 @@ export async function DELETE(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const { id, date, symbol, side, pnl, notes } = body;
+    const { id, date, symbol, side, pnl, notes, screenshot } = body;
     
     if (!id) {
       return NextResponse.json({ error: 'Trade ID is required' }, { status: 400 });
@@ -166,6 +167,7 @@ export async function PUT(request: NextRequest) {
         quantity: 1,
         pnl: parseFloat(pnl),
         notes,
+        screenshot,
       },
     });
     

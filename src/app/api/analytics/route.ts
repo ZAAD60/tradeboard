@@ -28,6 +28,9 @@ interface TradeAnalytics {
   winStreak: number;
   lossStreak: number;
   currentStreak: number;
+  symbolBreakdown: { symbol: string; pnl: number; count: number; winCount: number }[];
+  monthlyComparison: { month: string; pnl: number; tradeCount: number }[];
+  cumulativeTradeCount: { date: string; count: number }[];
 }
 
 export async function GET(request: NextRequest) {
@@ -82,6 +85,9 @@ export async function GET(request: NextRequest) {
         winStreak: 0,
         lossStreak: 0,
         currentStreak: 0,
+        symbolBreakdown: [],
+        monthlyComparison: [],
+        cumulativeTradeCount: [],
       };
       return NextResponse.json(emptyAnalytics);
     }
@@ -147,6 +153,53 @@ export async function GET(request: NextRequest) {
       lossStreak = Math.max(lossStreak, tempLossStreak);
     }
     
+    // Symbol breakdown
+    const symbolMap = new Map<string, { pnl: number; count: number; winCount: number }>();
+    for (const trade of trades) {
+      const existing = symbolMap.get(trade.symbol) || { pnl: 0, count: 0, winCount: 0 };
+      existing.pnl += trade.pnl;
+      existing.count += 1;
+      if (trade.pnl >= 0) existing.winCount += 1;
+      symbolMap.set(trade.symbol, existing);
+    }
+    
+    const symbolBreakdown = Array.from(symbolMap.entries())
+      .map(([symbol, data]) => ({ symbol, ...data }))
+      .sort((a, b) => b.pnl - a.pnl);
+    
+    // Monthly comparison
+    const monthlyMap = new Map<string, { pnl: number; tradeCount: number }>();
+    for (const trade of trades) {
+      const monthKey = trade.date.toISOString().slice(0, 7); // YYYY-MM
+      const existing = monthlyMap.get(monthKey) || { pnl: 0, tradeCount: 0 };
+      existing.pnl += trade.pnl;
+      existing.tradeCount += 1;
+      monthlyMap.set(monthKey, existing);
+    }
+    
+    const monthlyComparison = Array.from(monthlyMap.entries())
+      .map(([month, data]) => ({ month, ...data }))
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .slice(-12); // Last 12 months
+    
+    // Cumulative trade count
+    const cumulativeTradeCount: { date: string; count: number }[] = [];
+    let count = 0;
+    const tradesByDate = new Map<string, number>();
+    
+    for (const trade of trades) {
+      const dateKey = trade.date.toISOString().slice(0, 10);
+      tradesByDate.set(dateKey, (tradesByDate.get(dateKey) || 0) + 1);
+    }
+    
+    const sortedDates = Array.from(tradesByDate.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    
+    for (const [date, dayCount] of sortedDates) {
+      count += dayCount;
+      cumulativeTradeCount.push({ date, count });
+    }
+    
     const analytics: TradeAnalytics = {
       totalWin,
       totalLoss,
@@ -168,6 +221,9 @@ export async function GET(request: NextRequest) {
       winStreak,
       lossStreak,
       currentStreak,
+      symbolBreakdown,
+      monthlyComparison,
+      cumulativeTradeCount,
     };
     
     return NextResponse.json(analytics);

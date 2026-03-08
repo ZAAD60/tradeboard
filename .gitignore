@@ -29,9 +29,12 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+bun-debug.log*
 
 # env files (can opt-in for committing if needed)
-.env*
+.env
+.env.*
+!.env.example
 
 # vercel
 .vercel
@@ -39,13 +42,50 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local development
 local-*
 .claude
 .z-ai-config
 dev.log
+server.log
 test
 prompt
 
-server.log
 # Skills directory
 /skills/
+
+# Database (user data - should not be committed)
+/db/
+*.db
+*.db-journal
+
+# Uploads (user data - should not be committed)
+/upload/
+
+# Examples folder (not needed for TradeBoard)
+/examples/
+
+# Download folder
+/download/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Mini services
+/mini-services/
+
+# Logs
+logs/
+*.log
+
+# Caddyfile (local development)
+Caddyfile
